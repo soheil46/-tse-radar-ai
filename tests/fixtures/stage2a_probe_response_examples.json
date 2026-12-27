@@ -1,0 +1,38 @@
+{
+  "fixture_label": "synthetic parser examples; not live provider responses and not endpoint documentation",
+  "responses": [
+    {
+      "name": "synthetic instrument-search-shaped JSON",
+      "content_type": "application/json",
+      "body": {
+        "items": [
+          {
+            "InsCode": "SYNTHETIC-INSTRUMENT-ID-001",
+            "name": "Synthetic Example"
+          }
+        ],
+        "PageNumber": 1,
+        "PageSize": 10,
+        "TotalCount": 1
+      },
+      "expected_identifier_key": "InsCode",
+      "expected_pagination_keys": ["PageNumber", "PageSize", "TotalCount"]
+    },
+    {
+      "name": "synthetic disclosure-search-shaped JSON",
+      "content_type": "application/json",
+      "body": {
+        "results": [
+          {
+            "InstrumentId": "SYNTHETIC-CODAL-ID-001",
+            "title": "Synthetic Example"
+          }
+        ],
+        "page": 1,
+        "total": 1
+      },
+      "expected_identifier_key": "InstrumentId",
+      "expected_pagination_keys": ["page", "total"]
+    }
+  ]
+}

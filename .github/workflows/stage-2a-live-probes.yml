@@ -1,0 +1,36 @@
+name: Stage 2A live data-source probes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-2a-live-probes
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Probe candidate URLs
+        run: python src/tse_radar/verification/live_probe.py
+
+      - name: Upload machine-readable results and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-2a-live-probe-results
+          path: artifacts/stage-2a-live-probes/
+          if-no-files-found: error
+          retention-days: 30

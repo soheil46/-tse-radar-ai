@@ -52,3 +52,18 @@ failed live requests; it contains no fabricated provider responses.
 **Next verification prerequisite:** run these probes from an environment with working DNS and
 network access to the provider hosts. Do not build collectors or infer endpoint behavior from
 these failed attempts.
+
+## GitHub-hosted probe workflow
+
+The manually triggered workflow at `.github/workflows/stage-2a-live-probes.yml` runs only
+read-only GET requests to the three candidates above from `ubuntu-latest`. It records DNS and
+connection outcomes, HTTP status and non-sensitive response headers, content type, bounded response
+size/sample, structure candidates, timestamps, and durations. Each URL gets at most two attempts
+with a 20-second request timeout. The workflow uploads `results.json` and `report.md` as the
+`stage-2a-live-probe-results` artifact; inspect the run's artifact to review actual network
+observations.
+
+Parser tests use clearly labeled **synthetic** fixtures and do not claim to represent provider
+responses. A live response may suggest pagination fields or instrument identifiers, but this alone
+does not validate their semantics or prove complete TSETMC universe coverage. The TSETMC and Codal
+provider adapters remain intentionally unimplemented pending evidence.
