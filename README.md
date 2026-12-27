@@ -45,11 +45,19 @@ for any shared or deployed environment. Persistent local data is stored in the C
 
 ## Data integrity and provenance
 
-Provider payloads are retained with source, fetch time, and content hash. Normalized records
-reference their source records. Validation results, ingestion failures, and dataset freshness are
-stored explicitly. Dataset states include `unknown`, `fresh`, `stale`, `missing`, and `unreliable`;
-the foundation does not substitute invented values when data is absent. Test fixtures, if added
-for parser tests, must be clearly identified as fixtures and never presented as live market data.
+`source_payloads` deduplicates immutable payload content per source and dataset. `source_records`
+stores each retrieval event separately, including repeated fetches of identical content, and
+normalized records reference a specific event. Daily market prices are versioned; only validated
+(`fresh` or `stale`) revisions can be marked current, and a partial unique index allows at most one
+current revision per instrument/source/trading day. Prior revisions remain available.
+
+Industries are represented by classification-system/code pairs with optional parent and metadata.
+Provider instrument identifiers are scoped to a source, identifier type, and optional scope; ticker
+strings and external IDs are not assumed globally unique. Validation results, ingestion failures,
+and dataset freshness are stored explicitly. Dataset states include `unknown`, `fresh`, `stale`,
+`missing`, and `unreliable`; the foundation does not substitute invented values when data is
+absent. Test fixtures, if added for parser tests, must be clearly identified as fixtures and never
+presented as live market data.
 
 ## Architecture
 
@@ -62,9 +70,11 @@ for parser tests, must be clearly identified as fixtures and never presented as 
 
 Stable internal instrument IDs separate an instrument's identity from its current ticker.
 `instrument_history` records effective-dated symbol, exchange, industry, name, and activity
-changes. Future dataset families (market flows, investor-type transactions, financial statements,
-monthly company operations, and macroeconomic indicators) can use the shared source records,
-ingestion runs, and quality tracking without being implemented in this foundation.
+changes. `instrument_identifiers` maps provider-specific IDs to those stable instruments without
+requiring ticker uniqueness. Future dataset families (market flows, investor-type transactions,
+financial statements, monthly company operations, and macroeconomic indicators) can use the
+shared source payloads, retrieval events, ingestion runs, and quality tracking without being
+implemented in this foundation.
 
 ## Migrations
 

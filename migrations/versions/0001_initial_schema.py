@@ -30,13 +30,30 @@ def upgrade() -> None:
         ),
     )
     op.create_table(
+        "industries",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("classification_system", sa.String(length=64), nullable=False),
+        sa.Column("code", sa.String(length=64), nullable=False),
+        sa.Column("name", sa.String(length=255)),
+        sa.Column("parent_id", sa.Integer(), sa.ForeignKey("industries.id")),
+        sa.Column("metadata", json_document, nullable=False, server_default=sa.text("'{}'")),
+        sa.Column("active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.CheckConstraint(
+            "parent_id IS NULL OR parent_id != id", name="ck_industries_not_own_parent"
+        ),
+        sa.UniqueConstraint("classification_system", "code", name="uq_industries_system_code"),
+    )
+    op.create_table(
         "instruments",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("isin", sa.String(length=32), unique=True),
         sa.Column("symbol", sa.String(length=100), nullable=False),
         sa.Column("name", sa.String(length=255)),
         sa.Column("exchange_code", sa.String(length=64)),
-        sa.Column("industry_code", sa.String(length=64)),
+        sa.Column("industry_id", sa.Integer(), sa.ForeignKey("industries.id")),
         sa.Column("active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("valid_from", sa.Date(), nullable=False),
         sa.Column("valid_to", sa.Date()),
@@ -51,7 +68,7 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_instruments_symbol_exchange", "instruments", ["symbol", "exchange_code"])
-    op.create_index("ix_instruments_industry_active", "instruments", ["industry_code", "active"])
+    op.create_index("ix_instruments_industry_active", "instruments", ["industry_id", "active"])
     op.create_table(
         "ingestion_runs",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -76,18 +93,32 @@ def upgrade() -> None:
         ),
     )
     op.create_table(
-        "source_records",
+        "source_payloads",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("source_id", sa.Integer(), sa.ForeignKey("data_sources.id"), nullable=False),
-        sa.Column("ingestion_run_id", sa.Integer(), sa.ForeignKey("ingestion_runs.id")),
         sa.Column("dataset", sa.String(length=64), nullable=False),
+        sa.Column("payload_sha256", sa.String(length=64), nullable=False),
+        sa.Column("payload", json_document, nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.UniqueConstraint(
+            "source_id", "dataset", "payload_sha256", name="uq_source_payload_hash"
+        ),
+    )
+    op.create_index(
+        "ix_source_payloads_source_dataset", "source_payloads", ["source_id", "dataset"]
+    )
+    op.create_table(
+        "source_records",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("payload_id", sa.Integer(), sa.ForeignKey("source_payloads.id"), nullable=False),
+        sa.Column("ingestion_run_id", sa.Integer(), sa.ForeignKey("ingestion_runs.id")),
         sa.Column("external_key", sa.String(length=255)),
         sa.Column(
             "fetched_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
         ),
         sa.Column("observed_at", sa.DateTime(timezone=True)),
-        sa.Column("payload", json_document, nullable=False),
-        sa.Column("payload_sha256", sa.String(length=64), nullable=False),
         sa.Column(
             "validation_status", sa.String(length=16), nullable=False, server_default="quarantined"
         ),
@@ -98,14 +129,39 @@ def upgrade() -> None:
             "validation_status IN ('accepted', 'rejected', 'quarantined')",
             name="ck_source_records_validation_status_values",
         ),
+    )
+    op.create_index(
+        "ix_source_records_payload_fetched", "source_records", ["payload_id", "fetched_at"]
+    )
+    op.create_index("ix_source_records_run", "source_records", ["ingestion_run_id"])
+    op.create_table(
+        "instrument_identifiers",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("source_id", sa.Integer(), sa.ForeignKey("data_sources.id"), nullable=False),
+        sa.Column("instrument_id", sa.Integer(), sa.ForeignKey("instruments.id"), nullable=False),
+        sa.Column("identifier_type", sa.String(length=64), nullable=False),
+        sa.Column("external_id", sa.String(length=255), nullable=False),
+        sa.Column("scope", sa.String(length=100), nullable=False, server_default=""),
+        sa.Column("valid_from", sa.Date(), nullable=False),
+        sa.Column("valid_to", sa.Date()),
+        sa.CheckConstraint(
+            "valid_to IS NULL OR valid_to >= valid_from",
+            name="ck_instrument_identifiers_valid_dates",
+        ),
         sa.UniqueConstraint(
-            "source_id", "dataset", "payload_sha256", name="uq_source_payload_hash"
+            "source_id",
+            "instrument_id",
+            "identifier_type",
+            "external_id",
+            "scope",
+            "valid_from",
+            name="uq_instrument_identifier_history",
         ),
     )
     op.create_index(
-        "ix_source_records_source_dataset_fetched",
-        "source_records",
-        ["source_id", "dataset", "fetched_at"],
+        "ix_instrument_identifiers_lookup",
+        "instrument_identifiers",
+        ["source_id", "identifier_type", "scope", "external_id"],
     )
     op.create_table(
         "instrument_history",
@@ -115,7 +171,7 @@ def upgrade() -> None:
         sa.Column("symbol", sa.String(length=100), nullable=False),
         sa.Column("name", sa.String(length=255)),
         sa.Column("exchange_code", sa.String(length=64)),
-        sa.Column("industry_code", sa.String(length=64)),
+        sa.Column("industry_id", sa.Integer(), sa.ForeignKey("industries.id")),
         sa.Column("active", sa.Boolean(), nullable=False),
         sa.Column("valid_from", sa.Date(), nullable=False),
         sa.Column("valid_to", sa.Date()),
@@ -140,6 +196,8 @@ def upgrade() -> None:
             unique=True,
         ),
         sa.Column("trade_date", sa.Date(), nullable=False),
+        sa.Column("revision", sa.Integer(), nullable=False),
+        sa.Column("is_current", sa.Boolean(), nullable=False),
         sa.Column("open_price", sa.Numeric(20, 4)),
         sa.Column("high_price", sa.Numeric(20, 4)),
         sa.Column("low_price", sa.Numeric(20, 4)),
@@ -147,15 +205,18 @@ def upgrade() -> None:
         sa.Column("last_price", sa.Numeric(20, 4)),
         sa.Column("volume", sa.BigInteger()),
         sa.Column("value", sa.Numeric(24, 4)),
-        sa.Column(
-            "quality_status", sa.String(length=16), nullable=False, server_default="unreliable"
-        ),
+        sa.Column("quality_status", sa.String(length=16), nullable=False),
         sa.Column(
             "fetched_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
         ),
+        sa.CheckConstraint("revision >= 1", name="ck_market_prices_positive_revision"),
         sa.CheckConstraint(
             "quality_status IN ('unknown', 'fresh', 'stale', 'missing', 'unreliable')",
             name="ck_market_prices_quality_status_values",
+        ),
+        sa.CheckConstraint(
+            "is_current = false OR quality_status IN ('fresh', 'stale')",
+            name="ck_market_prices_current_must_be_trusted",
         ),
         sa.CheckConstraint(
             "volume IS NULL OR volume >= 0", name="ck_market_prices_nonnegative_volume"
@@ -163,10 +224,20 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "value IS NULL OR value >= 0", name="ck_market_prices_nonnegative_value"
         ),
-        sa.UniqueConstraint("instrument_id", "source_id", "trade_date", name="uq_market_price_day"),
+        sa.UniqueConstraint(
+            "instrument_id", "source_id", "trade_date", "revision", name="uq_market_price_revision"
+        ),
     )
     op.create_index(
         "ix_market_prices_instrument_date", "market_prices", ["instrument_id", "trade_date"]
+    )
+    op.create_index(
+        "uq_market_prices_current_version",
+        "market_prices",
+        ["instrument_id", "source_id", "trade_date"],
+        unique=True,
+        postgresql_where=sa.text("is_current"),
+        sqlite_where=sa.text("is_current"),
     )
     op.create_table(
         "codal_filings",
@@ -261,14 +332,21 @@ def downgrade() -> None:
     op.drop_table("dataset_health")
     op.drop_index("ix_codal_filings_instrument_published", table_name="codal_filings")
     op.drop_table("codal_filings")
+    op.drop_index("uq_market_prices_current_version", table_name="market_prices")
     op.drop_index("ix_market_prices_instrument_date", table_name="market_prices")
     op.drop_table("market_prices")
     op.drop_index("ix_instrument_history_symbol", table_name="instrument_history")
     op.drop_table("instrument_history")
-    op.drop_index("ix_source_records_source_dataset_fetched", table_name="source_records")
+    op.drop_index("ix_instrument_identifiers_lookup", table_name="instrument_identifiers")
+    op.drop_table("instrument_identifiers")
+    op.drop_index("ix_source_records_run", table_name="source_records")
+    op.drop_index("ix_source_records_payload_fetched", table_name="source_records")
     op.drop_table("source_records")
+    op.drop_index("ix_source_payloads_source_dataset", table_name="source_payloads")
+    op.drop_table("source_payloads")
     op.drop_table("ingestion_runs")
     op.drop_index("ix_instruments_industry_active", table_name="instruments")
     op.drop_index("ix_instruments_symbol_exchange", table_name="instruments")
     op.drop_table("instruments")
+    op.drop_table("industries")
     op.drop_table("data_sources")

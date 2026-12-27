@@ -17,6 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -38,7 +39,38 @@ class DataSource(Base):
     )
 
     ingestion_runs: Mapped[list["IngestionRun"]] = relationship(back_populates="source")
-    source_records: Mapped[list["SourceRecord"]] = relationship(back_populates="source")
+    source_payloads: Mapped[list["SourcePayload"]] = relationship(back_populates="source")
+    instrument_identifiers: Mapped[list["ProviderInstrumentIdentifier"]] = relationship(
+        back_populates="source"
+    )
+
+
+class Industry(Base):
+    __tablename__ = "industries"
+    __table_args__ = (
+        UniqueConstraint("classification_system", "code", name="uq_industries_system_code"),
+        CheckConstraint("parent_id IS NULL OR parent_id != id", name="not_own_parent"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    classification_system: Mapped[str] = mapped_column(String(64), nullable=False)
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str | None] = mapped_column(String(255))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("industries.id"))
+    classification_metadata: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", json_document, default=dict, nullable=False
+    )
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    parent: Mapped["Industry | None"] = relationship(
+        back_populates="children", remote_side="Industry.id"
+    )
+    children: Mapped[list["Industry"]] = relationship(back_populates="parent")
+    instruments: Mapped[list["Instrument"]] = relationship(back_populates="industry")
+    instrument_history: Mapped[list["InstrumentHistory"]] = relationship(back_populates="industry")
 
 
 class Instrument(Base):
@@ -46,7 +78,7 @@ class Instrument(Base):
     __table_args__ = (
         CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_dates"),
         Index("ix_instruments_symbol_exchange", "symbol", "exchange_code"),
-        Index("ix_instruments_industry_active", "industry_code", "active"),
+        Index("ix_instruments_industry_active", "industry_id", "active"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -54,7 +86,7 @@ class Instrument(Base):
     symbol: Mapped[str] = mapped_column(String(100), nullable=False)
     name: Mapped[str | None] = mapped_column(String(255))
     exchange_code: Mapped[str | None] = mapped_column(String(64))
-    industry_code: Mapped[str | None] = mapped_column(String(64))
+    industry_id: Mapped[int | None] = mapped_column(ForeignKey("industries.id"))
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     valid_from: Mapped[date] = mapped_column(Date, nullable=False)
     valid_to: Mapped[date | None] = mapped_column(Date)
@@ -65,8 +97,12 @@ class Instrument(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
+    industry: Mapped[Industry | None] = relationship(back_populates="instruments")
     history: Mapped[list["InstrumentHistory"]] = relationship(
         back_populates="instrument", cascade="all, delete-orphan"
+    )
+    identifiers: Mapped[list["ProviderInstrumentIdentifier"]] = relationship(
+        back_populates="instrument"
     )
     market_prices: Mapped[list["MarketPrice"]] = relationship(back_populates="instrument")
     codal_filings: Mapped[list["CodalFiling"]] = relationship(back_populates="instrument")
@@ -99,6 +135,26 @@ class IngestionRun(Base):
     quality_issues: Mapped[list["DataQualityIssue"]] = relationship(back_populates="ingestion_run")
 
 
+class SourcePayload(Base):
+    __tablename__ = "source_payloads"
+    __table_args__ = (
+        UniqueConstraint("source_id", "dataset", "payload_sha256", name="uq_source_payload_hash"),
+        Index("ix_source_payloads_source_dataset", "source_id", "dataset"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("data_sources.id"), nullable=False)
+    dataset: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(json_document, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    source: Mapped[DataSource] = relationship(back_populates="source_payloads")
+    retrievals: Mapped[list["SourceRecord"]] = relationship(back_populates="payload")
+
+
 class SourceRecord(Base):
     __tablename__ = "source_records"
     __table_args__ = (
@@ -106,21 +162,18 @@ class SourceRecord(Base):
             "validation_status IN ('accepted', 'rejected', 'quarantined')",
             name="validation_status_values",
         ),
-        UniqueConstraint("source_id", "dataset", "payload_sha256", name="uq_source_payload_hash"),
-        Index("ix_source_records_source_dataset_fetched", "source_id", "dataset", "fetched_at"),
+        Index("ix_source_records_payload_fetched", "payload_id", "fetched_at"),
+        Index("ix_source_records_run", "ingestion_run_id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source_id: Mapped[int] = mapped_column(ForeignKey("data_sources.id"), nullable=False)
+    payload_id: Mapped[int] = mapped_column(ForeignKey("source_payloads.id"), nullable=False)
     ingestion_run_id: Mapped[int | None] = mapped_column(ForeignKey("ingestion_runs.id"))
-    dataset: Mapped[str] = mapped_column(String(64), nullable=False)
     external_key: Mapped[str | None] = mapped_column(String(255))
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    payload: Mapped[dict[str, Any]] = mapped_column(json_document, nullable=False)
-    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     validation_status: Mapped[str] = mapped_column(
         String(16), default="quarantined", nullable=False
     )
@@ -128,11 +181,46 @@ class SourceRecord(Base):
         json_document, default=list, nullable=False
     )
 
-    source: Mapped[DataSource] = relationship(back_populates="source_records")
+    payload: Mapped[SourcePayload] = relationship(back_populates="retrievals")
     ingestion_run: Mapped[IngestionRun | None] = relationship(back_populates="source_records")
     market_price: Mapped["MarketPrice | None"] = relationship(back_populates="source_record")
     codal_filing: Mapped["CodalFiling | None"] = relationship(back_populates="source_record")
     quality_issues: Mapped[list["DataQualityIssue"]] = relationship(back_populates="source_record")
+
+
+class ProviderInstrumentIdentifier(Base):
+    __tablename__ = "instrument_identifiers"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_id",
+            "instrument_id",
+            "identifier_type",
+            "external_id",
+            "scope",
+            "valid_from",
+            name="uq_instrument_identifier_history",
+        ),
+        CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_dates"),
+        Index(
+            "ix_instrument_identifiers_lookup",
+            "source_id",
+            "identifier_type",
+            "scope",
+            "external_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("data_sources.id"), nullable=False)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id"), nullable=False)
+    identifier_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    scope: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+
+    source: Mapped[DataSource] = relationship(back_populates="instrument_identifiers")
+    instrument: Mapped[Instrument] = relationship(back_populates="identifiers")
 
 
 class InstrumentHistory(Base):
@@ -149,26 +237,43 @@ class InstrumentHistory(Base):
     symbol: Mapped[str] = mapped_column(String(100), nullable=False)
     name: Mapped[str | None] = mapped_column(String(255))
     exchange_code: Mapped[str | None] = mapped_column(String(64))
-    industry_code: Mapped[str | None] = mapped_column(String(64))
+    industry_id: Mapped[int | None] = mapped_column(ForeignKey("industries.id"))
     active: Mapped[bool] = mapped_column(Boolean, nullable=False)
     valid_from: Mapped[date] = mapped_column(Date, nullable=False)
     valid_to: Mapped[date | None] = mapped_column(Date)
     change_reason: Mapped[str | None] = mapped_column(Text)
 
     instrument: Mapped[Instrument] = relationship(back_populates="history")
+    industry: Mapped[Industry | None] = relationship(back_populates="instrument_history")
 
 
 class MarketPrice(Base):
     __tablename__ = "market_prices"
     __table_args__ = (
-        UniqueConstraint("instrument_id", "source_id", "trade_date", name="uq_market_price_day"),
+        UniqueConstraint(
+            "instrument_id", "source_id", "trade_date", "revision", name="uq_market_price_revision"
+        ),
+        CheckConstraint("revision >= 1", name="positive_revision"),
         CheckConstraint(
             "quality_status IN ('unknown', 'fresh', 'stale', 'missing', 'unreliable')",
             name="quality_status_values",
         ),
+        CheckConstraint(
+            "is_current = false OR quality_status IN ('fresh', 'stale')",
+            name="current_must_be_trusted",
+        ),
         CheckConstraint("volume IS NULL OR volume >= 0", name="nonnegative_volume"),
         CheckConstraint("value IS NULL OR value >= 0", name="nonnegative_value"),
         Index("ix_market_prices_instrument_date", "instrument_id", "trade_date"),
+        Index(
+            "uq_market_prices_current_version",
+            "instrument_id",
+            "source_id",
+            "trade_date",
+            unique=True,
+            postgresql_where=text("is_current"),
+            sqlite_where=text("is_current"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -178,6 +283,8 @@ class MarketPrice(Base):
         ForeignKey("source_records.id"), unique=True, nullable=False
     )
     trade_date: Mapped[date] = mapped_column(Date, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     open_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
     high_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
     low_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
