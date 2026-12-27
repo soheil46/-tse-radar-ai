@@ -32,6 +32,18 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
+The standard suite uses SQLite for ORM and API tests. PostgreSQL-specific identifier-overlap tests
+are in `tests/postgres/`; run them against a dedicated PostgreSQL test database after applying
+migrations:
+
+```bash
+TSE_RADAR_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/tse_radar_test uv run alembic upgrade head
+TSE_RADAR_TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/tse_radar_test uv run pytest tests/postgres
+```
+
+The initial migration enables PostgreSQL's `btree_gist` extension for validity-range exclusion.
+The migration role must have permission to create that extension.
+
 ## Configuration
 
 Settings are read from `TSE_RADAR_`-prefixed environment variables and `.env` for local
@@ -53,11 +65,13 @@ current revision per instrument/source/trading day. Prior revisions remain avail
 
 Industries are represented by classification-system/code pairs with optional parent and metadata.
 Provider instrument identifiers are scoped to a source, identifier type, and optional scope; ticker
-strings and external IDs are not assumed globally unique. Validation results, ingestion failures,
-and dataset freshness are stored explicitly. Dataset states include `unknown`, `fresh`, `stale`,
-`missing`, and `unreliable`; the foundation does not substitute invented values when data is
-absent. Test fixtures, if added for parser tests, must be clearly identified as fixtures and never
-presented as live market data.
+strings and external IDs are not assumed globally unique. PostgreSQL rejects overlapping effective
+date ranges that assign the same provider/type/scope/external ID to multiple instruments. Exchanges
+are normalized into their own table and referenced by instruments and instrument history. Validation
+results, ingestion failures, and dataset freshness are stored explicitly. Dataset states include
+`unknown`, `fresh`, `stale`, `missing`, and `unreliable`; the foundation does not substitute
+invented values when data is absent. Test fixtures, if added for parser tests, must be clearly
+identified as fixtures and never presented as live market data.
 
 ## Architecture
 

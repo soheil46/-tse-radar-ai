@@ -10,6 +10,7 @@ from tse_radar.db import models  # noqa: F401
 from tse_radar.db.base import Base
 from tse_radar.db.models import (
     DataSource,
+    Exchange,
     Industry,
     IngestionRun,
     Instrument,
@@ -31,6 +32,7 @@ def test_schema_creates_with_expected_tables() -> None:
 
     assert {
         "data_sources",
+        "exchanges",
         "industries",
         "instruments",
         "instrument_history",
@@ -90,6 +92,7 @@ def test_revised_market_price_preserves_history_and_marks_current_version() -> N
     engine = create_test_engine()
     with Session(engine) as session:
         source = DataSource(code="test-source", label="Test source")
+        exchange = Exchange(code="test-exchange", name="Test exchange")
         industry = Industry(
             classification_system="test",
             code="industry-1",
@@ -97,7 +100,7 @@ def test_revised_market_price_preserves_history_and_marks_current_version() -> N
         )
         instrument = Instrument(
             symbol="TEST",
-            exchange_code="test-exchange",
+            exchange=exchange,
             industry=industry,
             valid_from=date(2026, 1, 1),
         )
@@ -157,6 +160,7 @@ def test_revised_market_price_preserves_history_and_marks_current_version() -> N
         assert len(current_versions) == 1
         assert current_versions[0].id == versions[1].id
         assert instrument.industry.code == "industry-1"
+        assert instrument.exchange.code == "test-exchange"
 
         conflicting_payload = SourcePayload(
             source=source,

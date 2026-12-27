@@ -16,10 +16,12 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    column,
     func,
+    literal_column,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tse_radar.db.base import Base
@@ -73,11 +75,31 @@ class Industry(Base):
     instrument_history: Mapped[list["InstrumentHistory"]] = relationship(back_populates="industry")
 
 
+class Exchange(Base):
+    __tablename__ = "exchanges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str | None] = mapped_column(String(255))
+    country_code: Mapped[str | None] = mapped_column(String(2))
+    timezone: Mapped[str | None] = mapped_column(String(64))
+    exchange_metadata: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", json_document, default=dict, nullable=False
+    )
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    instruments: Mapped[list["Instrument"]] = relationship(back_populates="exchange")
+    instrument_history: Mapped[list["InstrumentHistory"]] = relationship(back_populates="exchange")
+
+
 class Instrument(Base):
     __tablename__ = "instruments"
     __table_args__ = (
         CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_dates"),
-        Index("ix_instruments_symbol_exchange", "symbol", "exchange_code"),
+        Index("ix_instruments_symbol_exchange", "symbol", "exchange_id"),
         Index("ix_instruments_industry_active", "industry_id", "active"),
     )
 
@@ -85,7 +107,7 @@ class Instrument(Base):
     isin: Mapped[str | None] = mapped_column(String(32), unique=True)
     symbol: Mapped[str] = mapped_column(String(100), nullable=False)
     name: Mapped[str | None] = mapped_column(String(255))
-    exchange_code: Mapped[str | None] = mapped_column(String(64))
+    exchange_id: Mapped[int | None] = mapped_column(ForeignKey("exchanges.id"))
     industry_id: Mapped[int | None] = mapped_column(ForeignKey("industries.id"))
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     valid_from: Mapped[date] = mapped_column(Date, nullable=False)
@@ -98,6 +120,7 @@ class Instrument(Base):
     )
 
     industry: Mapped[Industry | None] = relationship(back_populates="instruments")
+    exchange: Mapped[Exchange | None] = relationship(back_populates="instruments")
     history: Mapped[list["InstrumentHistory"]] = relationship(
         back_populates="instrument", cascade="all, delete-orphan"
     )
@@ -191,16 +214,23 @@ class SourceRecord(Base):
 class ProviderInstrumentIdentifier(Base):
     __tablename__ = "instrument_identifiers"
     __table_args__ = (
-        UniqueConstraint(
-            "source_id",
-            "instrument_id",
-            "identifier_type",
-            "external_id",
-            "scope",
-            "valid_from",
-            name="uq_instrument_identifier_history",
-        ),
         CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_dates"),
+        ExcludeConstraint(
+            ("source_id", "="),
+            ("identifier_type", "="),
+            ("scope", "="),
+            ("external_id", "="),
+            (
+                func.daterange(
+                    column("valid_from"),
+                    column("valid_to"),
+                    literal_column("'[]'"),
+                ),
+                "&&",
+            ),
+            using="gist",
+            name="excl_instrument_identifier_validity",
+        ).ddl_if(dialect="postgresql"),
         Index(
             "ix_instrument_identifiers_lookup",
             "source_id",
@@ -236,7 +266,7 @@ class InstrumentHistory(Base):
     source_record_id: Mapped[int | None] = mapped_column(ForeignKey("source_records.id"))
     symbol: Mapped[str] = mapped_column(String(100), nullable=False)
     name: Mapped[str | None] = mapped_column(String(255))
-    exchange_code: Mapped[str | None] = mapped_column(String(64))
+    exchange_id: Mapped[int | None] = mapped_column(ForeignKey("exchanges.id"))
     industry_id: Mapped[int | None] = mapped_column(ForeignKey("industries.id"))
     active: Mapped[bool] = mapped_column(Boolean, nullable=False)
     valid_from: Mapped[date] = mapped_column(Date, nullable=False)
@@ -245,6 +275,7 @@ class InstrumentHistory(Base):
 
     instrument: Mapped[Instrument] = relationship(back_populates="history")
     industry: Mapped[Industry | None] = relationship(back_populates="instrument_history")
+    exchange: Mapped[Exchange | None] = relationship(back_populates="instrument_history")
 
 
 class MarketPrice(Base):

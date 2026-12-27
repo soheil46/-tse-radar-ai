@@ -19,6 +19,7 @@ json_document = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
 
 
 def upgrade() -> None:
+    op.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
     op.create_table(
         "data_sources",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -47,12 +48,25 @@ def upgrade() -> None:
         sa.UniqueConstraint("classification_system", "code", name="uq_industries_system_code"),
     )
     op.create_table(
+        "exchanges",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("code", sa.String(length=64), nullable=False, unique=True),
+        sa.Column("name", sa.String(length=255)),
+        sa.Column("country_code", sa.String(length=2)),
+        sa.Column("timezone", sa.String(length=64)),
+        sa.Column("metadata", json_document, nullable=False, server_default=sa.text("'{}'")),
+        sa.Column("active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+    )
+    op.create_table(
         "instruments",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("isin", sa.String(length=32), unique=True),
         sa.Column("symbol", sa.String(length=100), nullable=False),
         sa.Column("name", sa.String(length=255)),
-        sa.Column("exchange_code", sa.String(length=64)),
+        sa.Column("exchange_id", sa.Integer(), sa.ForeignKey("exchanges.id")),
         sa.Column("industry_id", sa.Integer(), sa.ForeignKey("industries.id")),
         sa.Column("active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("valid_from", sa.Date(), nullable=False),
@@ -67,7 +81,7 @@ def upgrade() -> None:
             "valid_to IS NULL OR valid_to >= valid_from", name="ck_instruments_valid_dates"
         ),
     )
-    op.create_index("ix_instruments_symbol_exchange", "instruments", ["symbol", "exchange_code"])
+    op.create_index("ix_instruments_symbol_exchange", "instruments", ["symbol", "exchange_id"])
     op.create_index("ix_instruments_industry_active", "instruments", ["industry_id", "active"])
     op.create_table(
         "ingestion_runs",
@@ -148,15 +162,19 @@ def upgrade() -> None:
             "valid_to IS NULL OR valid_to >= valid_from",
             name="ck_instrument_identifiers_valid_dates",
         ),
-        sa.UniqueConstraint(
-            "source_id",
-            "instrument_id",
-            "identifier_type",
-            "external_id",
-            "scope",
-            "valid_from",
-            name="uq_instrument_identifier_history",
-        ),
+    )
+    op.execute(
+        """
+        ALTER TABLE instrument_identifiers
+        ADD CONSTRAINT excl_instrument_identifier_validity
+        EXCLUDE USING gist (
+            source_id WITH =,
+            identifier_type WITH =,
+            scope WITH =,
+            external_id WITH =,
+            daterange(valid_from, valid_to, '[]') WITH &&
+        )
+        """
     )
     op.create_index(
         "ix_instrument_identifiers_lookup",
@@ -170,7 +188,7 @@ def upgrade() -> None:
         sa.Column("source_record_id", sa.Integer(), sa.ForeignKey("source_records.id")),
         sa.Column("symbol", sa.String(length=100), nullable=False),
         sa.Column("name", sa.String(length=255)),
-        sa.Column("exchange_code", sa.String(length=64)),
+        sa.Column("exchange_id", sa.Integer(), sa.ForeignKey("exchanges.id")),
         sa.Column("industry_id", sa.Integer(), sa.ForeignKey("industries.id")),
         sa.Column("active", sa.Boolean(), nullable=False),
         sa.Column("valid_from", sa.Date(), nullable=False),
@@ -349,4 +367,5 @@ def downgrade() -> None:
     op.drop_index("ix_instruments_symbol_exchange", table_name="instruments")
     op.drop_table("instruments")
     op.drop_table("industries")
+    op.drop_table("exchanges")
     op.drop_table("data_sources")
