@@ -1,7 +1,12 @@
 import json
 from pathlib import Path
 
-from tse_radar.verification.live_probe import inspect_structure
+from tse_radar.verification.live_probe import (
+    EXCLUDED_PAID_OR_UNVERIFIED,
+    PROBES,
+    classify_endpoint,
+    inspect_structure,
+)
 
 FIXTURE_PATH = Path(__file__).parents[1] / "fixtures" / "stage2a_probe_response_examples.json"
 
@@ -37,3 +42,47 @@ def test_non_json_response_is_reported_without_inventing_structure() -> None:
         "pagination_candidates": [],
         "instrument_identifier_candidates": [],
     }
+
+
+def test_allowlist_is_explicit_and_contains_no_paid_service() -> None:
+    assert len(PROBES) == 8
+    urls = {probe.url for probe in PROBES}
+    assert "http://service.tsetmc.com/WebService/TsePublicV2.asmx" not in urls
+    assert EXCLUDED_PAID_OR_UNVERIFIED
+
+
+def test_classification_distinguishes_network_and_http_failures() -> None:
+    dns_failed = {"outcome": "failed"}
+    tcp_failed = [{"outcome": "failed"}]
+    tls_failed = [{"outcome": "failed"}]
+    http_failed = {"outcome": "failed", "http_status": None, "response_bytes_captured": 0}
+
+    assert classify_endpoint(dns_failed, [], [], http_failed) == "dns_failure"
+    assert classify_endpoint({"outcome": "ok"}, tcp_failed, [], http_failed) == "tcp_failure"
+    assert (
+        classify_endpoint(
+            {"outcome": "ok"},
+            [{"outcome": "ok"}],
+            tls_failed,
+            http_failed,
+        )
+        == "tls_failure"
+    )
+    assert (
+        classify_endpoint(
+            {"outcome": "ok"},
+            [{"outcome": "ok"}],
+            [{"outcome": "ok"}],
+            {"outcome": "ok", "http_status": 429, "response_bytes_captured": 10},
+        )
+        == "rate_limited"
+    )
+    assert (
+        classify_endpoint(
+            {"outcome": "ok"},
+            [{"outcome": "ok"}],
+            [{"outcome": "ok"}],
+            {"outcome": "ok", "http_status": 200, "response_bytes_captured": 0},
+        )
+        == "empty_success_response"
+    )

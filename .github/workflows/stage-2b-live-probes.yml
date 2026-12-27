@@ -1,0 +1,39 @@
+name: Stage 2B live data-source investigation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-2b-live-source-investigation
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run read-only low-frequency probe
+        run: python src/tse_radar/verification/live_probe.py
+
+      - name: Upload probe report and machine-readable results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-2b-live-probe-results
+          path: artifacts/stage-2b-live-probes/
+          if-no-files-found: error
+          retention-days: 30
