@@ -173,7 +173,7 @@ def classify_endpoint(dns: dict[str, Any], tcp: list[dict[str, Any]], tls: list[
     if dns["outcome"] == "failed": return "dns_failure"
     if tcp and all(p["outcome"] == "failed" for p in tcp): return "tcp_failure"
     attempted_tls = [p for p in tls if p["outcome"] != "not_attempted"]
-    if attempted_tls and all(p["outcome"] == "failed" for p in attempted_tls) and http["outcome"] == "not_attempted": return "tls_failure"
+    if attempted_tls and all(p["outcome"] == "failed" for p in attempted_tls): return "tls_failure"
     status = http.get("http_status")
     if status == 429: return "rate_limited"
     if status is not None and status >= 500: return "http_server_error"
