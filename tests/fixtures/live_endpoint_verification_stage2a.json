@@ -1,0 +1,97 @@
+{
+  "fixture_label": "live endpoint verification attempts; DNS failures only; no provider payloads",
+  "requested_at_date": "2026-12-27",
+  "request_headers": {
+    "Accept": "application/json, text/plain, */*",
+    "User-Agent": "Mozilla/5.0 (compatible; Stage2A-EndpointVerification/1.0)"
+  },
+  "probes": [
+    {
+      "provider": "tsetmc",
+      "purpose": "instrument search candidate",
+      "url": "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/1",
+      "method": "GET",
+      "attempts": [
+        {
+          "requested_at_utc": "2026-12-27T14:24:40.354459+00:00",
+          "timeout_seconds": 25,
+          "elapsed_seconds": 0.016,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        },
+        {
+          "requested_at_utc": "2026-12-27T14:25:14.264523+00:00",
+          "timeout_seconds": 10,
+          "elapsed_seconds": 0.015,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        },
+        {
+          "requested_at_utc": "2026-12-27T14:25:14.280077+00:00",
+          "timeout_seconds": 10,
+          "elapsed_seconds": 0.0,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        }
+      ],
+      "http_status": null,
+      "content_type": null,
+      "response_sample": null
+    },
+    {
+      "provider": "tsetmc",
+      "purpose": "market watch candidate",
+      "url": "https://www.tsetmc.com/tsev2/data/MarketWatchInit.aspx",
+      "method": "GET",
+      "attempts": [
+        {
+          "requested_at_utc": "2026-12-27T14:24:40.370306+00:00",
+          "timeout_seconds": 25,
+          "elapsed_seconds": 0.001,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        },
+        {
+          "requested_at_utc": "2026-12-27T14:25:14.280442+00:00",
+          "timeout_seconds": 10,
+          "elapsed_seconds": 0.0,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        },
+        {
+          "requested_at_utc": "2026-12-27T14:25:14.280778+00:00",
+          "timeout_seconds": 10,
+          "elapsed_seconds": 0.0,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        }
+      ],
+      "http_status": null,
+      "content_type": null,
+      "response_sample": null
+    },
+    {
+      "provider": "codal",
+      "purpose": "recent disclosure search candidate",
+      "url": "https://search.codal.ir/api/search/v2/q?PageNumber=1&PageSize=10",
+      "method": "GET",
+      "attempts": [
+        {
+          "requested_at_utc": "2026-12-27T14:24:40.371026+00:00",
+          "timeout_seconds": 25,
+          "elapsed_seconds": 0.0,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        },
+        {
+          "requested_at_utc": "2026-12-27T14:25:14.281160+00:00",
+          "timeout_seconds": 10,
+          "elapsed_seconds": 0.0,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        },
+        {
+          "requested_at_utc": "2026-12-27T14:25:14.281518+00:00",
+          "timeout_seconds": 10,
+          "elapsed_seconds": 0.0,
+          "error": "URLError(gaierror(-5, 'No address associated with hostname'))"
+        }
+      ],
+      "http_status": null,
+      "content_type": null,
+      "response_sample": null
+    }
+  ]
+}
