@@ -58,6 +58,8 @@ points the PostgreSQL-specific tests at a dedicated test database. See `.env.exa
 supported settings. Do not commit `.env` or put production credentials in source control. Provider
 base URLs are intentionally unset until their current official interfaces have been verified; the
 adapters do not make network requests in this stage.
+The [Stage 2A live-source verification report](docs/live-data-source-verification-stage-2a.md)
+records the current DNS blocker and which endpoint behaviors remain unverified.
 
 The PostgreSQL Compose service uses a local-development password from `.env.example`. Replace it
 for any shared or deployed environment. Persistent local data is stored in the Compose
