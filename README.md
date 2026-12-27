@@ -15,8 +15,8 @@ investment scores, trading signals, or entry/exit levels.
 
 ```bash
 cp .env.example .env
-uv sync --extra dev
-docker compose up -d postgres
+uv sync --locked --extra dev
+docker compose up -d --wait postgres
 uv run alembic upgrade head
 uv run uvicorn tse_radar.main:app --reload
 ```
@@ -37,8 +37,12 @@ are in `tests/postgres/`; run them against a dedicated PostgreSQL test database 
 migrations:
 
 ```bash
-TSE_RADAR_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/tse_radar_test uv run alembic upgrade head
-TSE_RADAR_TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/tse_radar_test uv run pytest tests/postgres
+docker compose exec postgres createdb -U tse_radar tse_radar_test
+export TSE_RADAR_DATABASE_URL=postgresql+psycopg://tse_radar:tse_radar_local@localhost:5432/tse_radar_test
+export TSE_RADAR_TEST_DATABASE_URL="$TSE_RADAR_DATABASE_URL"
+uv run alembic upgrade head
+uv run pytest
+uv run pytest tests/postgres
 ```
 
 The initial migration enables PostgreSQL's `btree_gist` extension for validity-range exclusion.
@@ -47,9 +51,13 @@ The migration role must have permission to create that extension.
 ## Configuration
 
 Settings are read from `TSE_RADAR_`-prefixed environment variables and `.env` for local
-development. See `.env.example` for supported settings. Do not commit `.env` or put production
-credentials in source control. Provider base URLs are intentionally unset until their current
-official interfaces have been verified; the adapters do not make network requests in this stage.
+development. `TSE_RADAR_DATABASE_URL` is the application and Alembic connection URL. The
+`POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` variables only initialize the local
+Compose service; they are not used by application configuration. `TSE_RADAR_TEST_DATABASE_URL`
+points the PostgreSQL-specific tests at a dedicated test database. See `.env.example` for
+supported settings. Do not commit `.env` or put production credentials in source control. Provider
+base URLs are intentionally unset until their current official interfaces have been verified; the
+adapters do not make network requests in this stage.
 
 The PostgreSQL Compose service uses a local-development password from `.env.example`. Replace it
 for any shared or deployed environment. Persistent local data is stored in the Compose

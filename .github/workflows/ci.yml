@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - copilot/stage1-pr
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      TSE_RADAR_DATABASE_URL: postgresql+psycopg://tse_radar:tse_radar_local@localhost:5432/tse_radar
+      TSE_RADAR_TEST_DATABASE_URL: postgresql+psycopg://tse_radar:tse_radar_local@localhost:5432/tse_radar
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: tse_radar
+          POSTGRES_USER: tse_radar
+          POSTGRES_PASSWORD: tse_radar_local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tse_radar -d tse_radar"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Apply migrations
+        run: uv run alembic upgrade head
+
+      - name: Verify migration and SQLAlchemy schema
+        run: uv run alembic check
+
+      - name: Run complete test suite
+        run: uv run pytest
+
+      - name: Run PostgreSQL-specific tests explicitly
+        run: uv run pytest tests/postgres
+
+      - name: Run Ruff lint
+        run: uv run ruff check .
+
+      - name: Check Ruff formatting
+        run: uv run ruff format --check .
+
+      - name: Verify migration downgrade and upgrade
+        run: |
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+          uv run alembic check

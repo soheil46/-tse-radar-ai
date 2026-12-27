@@ -8,6 +8,8 @@ def test_settings_load_environment_values(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("TSE_RADAR_APP_ENV", "test")
     monkeypatch.setenv("TSE_RADAR_LOG_LEVEL", "debug")
     monkeypatch.setenv("TSE_RADAR_HTTP_MAX_RETRIES", "0")
+    database_url = "postgresql+psycopg://user:password@localhost/test"
+    monkeypatch.setenv("TSE_RADAR_DATABASE_URL", database_url)
 
     settings = Settings(_env_file=None)
 
@@ -15,6 +17,7 @@ def test_settings_load_environment_values(monkeypatch: pytest.MonkeyPatch) -> No
     assert settings.log_level == "DEBUG"
     assert settings.http_max_retries == 0
     assert isinstance(settings.database_url, SecretStr)
+    assert settings.database_url.get_secret_value() == database_url
 
 
 def test_settings_reject_invalid_log_level() -> None:
